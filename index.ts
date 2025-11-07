@@ -2,35 +2,33 @@ import 'dotenv/config';
 import { ChatOpenAI } from '@langchain/openai';
 import { z } from 'zod';
 import {
-  StateGraph,        // Class untuk membuat graph workflow
-  MessagesAnnotation, // Annotation untuk mengelola pesan dalam state
-  START,             // Node awal dari graph
-  END,               // Node akhir dari graph
-  Annotation,        // Class untuk membuat custom annotation
+  StateGraph,        
+  MessagesAnnotation,
+  START,             
+  END,              
+  Annotation,        
 } from '@langchain/langgraph';
 import { BaseMessage, HumanMessage, AIMessage } from '@langchain/core/messages';
 
-// ===== 1. Definisi State / Annotation =====
 
-// Kita gunakan MessagesAnnotation yang asli
 type State = typeof MessagesAnnotation.State & {
   message_type?: string;
   next?: string;
 };
 
-// Zod schema untuk output classifier node
 const MessageClassifierSchema = z.object({
   message_type: z.enum(['emotional', 'logical']),
 });
 
-// ===== 2. Inisialisasi LLM =====
-
 const llm = new ChatOpenAI({
-  model: 'gpt-4o-mini',
-  temperature: 0.7,
+  model: "gpt-4o-mini",
+  temperature: 0,
+  configuration: {
+    baseURL: "https://openrouter.ai/api/v1",
+    apiKey: process.env.OPENROUTER_API_KEY,
+  },
 });
 
-// ===== 3. LangGraph Node Functions =====
 
 async function classifyNode(state: State): Promise<Partial<State>> {
   const msgs = state.messages;
@@ -97,23 +95,19 @@ async function logicalNode(state: State): Promise<Partial<State>> {
   return { messages: [reply] };
 }
 
-// ===== 4. Build LangGraph dengan StateGraph =====
 
 function buildGraph() {
   const graph = new StateGraph(MessagesAnnotation);
 
-  // Add nodes (seperti Python add_node)
   graph.addNode('classifier', classifyNode);
   graph.addNode('router', routerNode);
   graph.addNode('therapist', therapistNode);
   graph.addNode('logical', logicalNode);
 
-  // Add edges dengan workaround untuk tipe issues
-  // Menggunakan any untuk mengatasi masalah tipe LangGraph TypeScript
+ 
   (graph as any).addEdge(START, 'classifier');
   (graph as any).addEdge('classifier', 'router');
 
-  // Add conditional edges (seperti Python add_conditional_edges)
   (graph as any).addConditionalEdges(
     'router',
     (state: State) => state.next || 'logical',
@@ -128,8 +122,6 @@ function buildGraph() {
 
   return graph.compile();
 }
-
-// ===== 5. Chat Loop =====
 
 async function runChatbot() {
   const graph = buildGraph();
@@ -153,20 +145,16 @@ async function runChatbot() {
     if (!user_input) continue;
 
     try {
-      // Create state with user message
       const state: State = {
         messages: [new HumanMessage(user_input)],
         message_type: undefined,
         next: undefined
       } as State;
 
-      // Run through LangGraph
       const result = await graph.invoke(state);
 
-      // Display results
       console.log(`\n[Classification: ${(result as any).message_type}]`);
       
-      // Show response
       const lastMsg = result.messages[result.messages.length - 1];
       if (lastMsg instanceof AIMessage) {
         const content = typeof lastMsg.content === 'string' 
@@ -184,7 +172,6 @@ async function runChatbot() {
   }
 }
 
-// ===== 6. Entry Point =====
 if (require.main === module) {
   process.stdout.write('User: ');
   runChatbot().catch((e) => {
